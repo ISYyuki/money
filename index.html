@@ -81,8 +81,8 @@
         </fieldset>
         <label>日付<input type="date" name="date" required></label>
         <div class="row">
-          <label>開始<input type="time" name="start" required></label>
-          <label>終了<input type="time" name="end" required></label>
+          <label>開始<input type="text" name="start" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="例: 1800" required></label>
+          <label>終了<input type="text" name="end" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="例: 2300" required></label>
         </div>
         <div class="row">
           <label>休憩(分)<input type="number" name="breakMin" inputmode="numeric" min="0" step="1" placeholder="0"></label>

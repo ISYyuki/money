@@ -1,5 +1,5 @@
 import {
-  BUTTON_CATEGORIES, METHODS, mealPrice, payout, payday, balances, DEFAULT_SETTINGS, makeShift, makeEntry, upgradeEntry, todayJST,
+  BUTTON_CATEGORIES, METHODS, normalizeTime, mealPrice, payout, payday, balances, DEFAULT_SETTINGS, makeShift, makeEntry, upgradeEntry, todayJST,
   summarizeMonth, summarizeYear, shiftMonth, parseBackup, JOBS, jobName, jobWage, upgradeSettings, setDeposit,
   SALARY, MEAL, matchesFilter, depositAsRecord,
 } from './calc.js';
@@ -379,8 +379,8 @@ function readShift() {
   return makeShift({
     date: f.date.value,
     job: selectedJob(),
-    start: f.start.value,
-    end: f.end.value,
+    start: normalizeTime(f.start.value),
+    end: normalizeTime(f.end.value),
     breakMin: number(f.breakMin, 0),
     transport: number(f.transport, 0),
     meal: mealAmount(),
@@ -427,6 +427,11 @@ shiftForm.addEventListener('input', (event) => {
   if (event.target === f.meal) f.mealPrice.value = '';
   if (event.target.name === 'job') prefillShift(selectedJob());
   renderPreview();
+});
+// 欄を離れたら、打った数字を 18:00 の形にして見せる
+shiftForm.addEventListener('focusout', (event) => {
+  const { target } = event;
+  if ((target.name === 'start' || target.name === 'end') && target.value) target.value = normalizeTime(target.value);
 });
 shiftForm.addEventListener('submit', async (event) => {
   event.preventDefault();

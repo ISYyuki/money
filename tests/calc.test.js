@@ -1,5 +1,5 @@
 import {
-  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances, upgradeSettings, setDeposit, matchesFilter, depositAsRecord,
+  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances, normalizeTime, upgradeSettings,setDeposit, matchesFilter, depositAsRecord,
 } from '../calc.js';
 import { toWorkbook, fromWorkbook } from '../backup.js';
 import { chartData, percentages } from '../chart.js';
@@ -27,6 +27,9 @@ const pay = (start, end, breakMin = 0, wage = 1200) =>
   makeShift({ date: '2026-12-01', start, end, breakMin, transport: 0 }, wage).pay;
 
 test('例: 時給1200円 18:00〜23:00 休憩なし → 6300円', () => equal(pay('18:00', '23:00'), 6300));
+test('数字だけで打った時刻を読み取る', () => equal(
+  ['1800', '930', '18', '5', '0030', '18:00', '１８３０', '2460', '2500', 'abc'].map(normalizeTime),
+  ['18:00', '09:30', '18:00', '05:00', '00:30', '18:00', '18:30', '2460', '2500', 'abc']));
 test('深夜を含まない勤務', () => equal(pay('09:00', '17:00', 60), 8400));
 test('ちょうど22:00終了は割増なし', () => equal(pay('18:00', '22:00'), 4800));
 test('日をまたぐ 22:00〜翌5:00 は全部深夜', () => equal(pay('22:00', '05:00'), 10500));

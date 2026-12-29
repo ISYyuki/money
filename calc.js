@@ -36,6 +36,15 @@ const DAY = 24 * 60;
 // 深夜帯 22:00〜翌5:00 を、勤務開始日の 0:00 からの分で表したもの
 const NIGHT_RANGES = [[0, 5 * 60], [22 * 60, DAY + 5 * 60], [DAY + 22 * 60, 2 * DAY]];
 
+// 手で打った時刻を HH:MM にそろえる。1800・930・18・18:00・全角数字に対応。
+// 時刻として読めなければ、そのまま返す(後の検査でエラーになる)。
+export function normalizeTime(text) {
+  const half = String(text).normalize('NFKC').trim();
+  const m = /^(\d{1,2}):(\d{2})$/.exec(half) ?? /^(\d{1,2}?)(\d{2})$/.exec(half) ?? /^(\d{1,2})()$/.exec(half);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return half;
+  return `${m[1].padStart(2, '0')}:${(m[2] || '00').padStart(2, '0')}`;
+}
+
 export function parseTime(text) {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text);
   if (!m) throw new Error('時刻を入力してください');
