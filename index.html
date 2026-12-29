@@ -55,6 +55,8 @@
           <div class="payout"><dt id="payday-label"></dt><dd id="sum-payout"></dd></div>
         </dl>
         <p class="note" id="sum-worked"></p>
+        <p class="label">バイトごとの振込予定</p>
+        <dl id="job-list"></dl>
       </div>
       <div class="card">
         <h2 id="year-title"></h2>
@@ -66,8 +68,15 @@
     </section>
 
     <section id="view-shift" hidden>
-      <p class="card warn" id="no-wage" hidden>先に「設定」で時給を入力してください。</p>
+      <p class="card warn" id="no-wage" hidden></p>
       <form id="shift-form" class="card" novalidate>
+        <fieldset>
+          <legend>バイト</legend>
+          <div id="job-buttons">
+            <label><input type="radio" name="job" value="1" checked><span><b id="job-name-1"></b><small id="job-wage-1"></small></span></label>
+            <label><input type="radio" name="job" value="2"><span><b id="job-name-2"></b><small id="job-wage-2"></small></span></label>
+          </div>
+        </fieldset>
         <label>日付<input type="date" name="date" required></label>
         <div class="row">
           <label>開始<input type="time" name="start" required></label>
@@ -136,7 +145,14 @@
 
     <section id="view-settings" hidden>
       <form id="settings-form" class="card" novalidate>
-        <label>時給(円)<input type="number" name="wage" inputmode="numeric" min="1" step="1"></label>
+        <div class="row">
+          <label>バイト1の名前<input type="text" name="jobName1" maxlength="12" autocomplete="off"></label>
+          <label>バイト1の時給(円)<input type="number" name="wage" inputmode="numeric" min="1" step="1"></label>
+        </div>
+        <div class="row">
+          <label>バイト2の名前<input type="text" name="jobName2" maxlength="12" autocomplete="off"></label>
+          <label>バイト2の時給(円)<input type="number" name="wage2" inputmode="numeric" min="1" step="1"></label>
+        </div>
         <label>年収の上限(円・空欄可)<input type="number" name="limit" inputmode="numeric" min="1" step="1" placeholder="例: 自分で決めた金額"></label>
         <label class="check"><input type="checkbox" name="includeTransport">交通費を年間合計に含める</label>
         <p class="note">時給を変えても、保存済みの記録の金額は変わりません。</p>

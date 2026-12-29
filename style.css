@@ -85,31 +85,34 @@ button:disabled { opacity: .45; cursor: default; }
 }
 
 /* 選択肢は、つながった1本の帯にして横1列に並べる */
-.sign, #category-buttons, #method-buttons { display: grid; border: 1px solid var(--edge); border-radius: 4px; overflow: hidden; }
+.sign, #category-buttons, #method-buttons, #job-buttons { display: grid; border: 1px solid var(--edge); border-radius: 4px; overflow: hidden; }
 .sign { grid-template-columns: repeat(2, 48px); align-self: center; }
 #category-buttons { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 #method-buttons { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.sign label, #category-buttons label, #method-buttons label { position: relative; margin: 0; cursor: pointer; }
-.sign label + label, #category-buttons label + label, #method-buttons label + label { border-left: 1px solid var(--line); }
-.sign input, #category-buttons input, #method-buttons input { position: absolute; inset: 0; opacity: 0; margin: 0; min-height: 0; height: 100%; }
-.sign span, #category-buttons span, #method-buttons span {
+#job-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#job-buttons span { min-height: 52px; line-height: 1.3; }
+#job-buttons small { font-size: 11px; }
+.sign label, #category-buttons label, #method-buttons label, #job-buttons label { position: relative; margin: 0; cursor: pointer; }
+.sign label + label, #category-buttons label + label, #method-buttons label + label, #job-buttons label + label { border-left: 1px solid var(--line); }
+.sign input, #category-buttons input, #method-buttons input, #job-buttons input { position: absolute; inset: 0; opacity: 0; margin: 0; min-height: 0; height: 100%; }
+.sign span, #category-buttons span, #method-buttons span, #job-buttons span {
   display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text);
 }
 .sign span { min-height: 46px; font-size: 22px; font-weight: 700; }
 #category-buttons span { min-height: 56px; line-height: 1.3; }
 #category-buttons svg { width: 24px; height: 24px; margin-bottom: 3px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #category-buttons small { font-size: 9px; white-space: nowrap; }
-#method-buttons span { min-height: 46px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-.sign input:checked + span, #category-buttons input:checked + span, #method-buttons input:checked + span {
+#method-buttons span, #job-buttons span { min-height: 46px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.sign input:checked + span, #category-buttons input:checked + span, #method-buttons input:checked + span, #job-buttons input:checked + span {
   background: var(--text); color: var(--bg);
 }
-.sign input:focus-visible + span, #category-buttons input:focus-visible + span, #method-buttons input:focus-visible + span {
+.sign input:focus-visible + span, #category-buttons input:focus-visible + span, #method-buttons input:focus-visible + span, #job-buttons input:focus-visible + span {
   box-shadow: inset 0 0 0 3px var(--plus);
 }
 /* 幅の狭い端末 */
 @media (max-width: 359px) {
   #category-buttons small { display: none; }
-  #method-buttons span { font-size: 9px; }
+  #method-buttons span, #job-buttons span { font-size: 9px; }
 }
 fieldset { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
 legend { font-size: 13px; color: var(--sub); padding: 0; margin-bottom: 4px; }
@@ -186,3 +189,8 @@ dialog p { margin-top: 0; white-space: pre-line; overflow-wrap: anywhere; }
 #legend span:not(.share) { flex: 1; }
 #legend .share { color: var(--sub); font-size: 13px; }
 #legend strong { min-width: 6.5em; text-align: right; }
+
+/* バイト */
+#job-buttons b { font-size: 14px; }
+#job-buttons small { font-size: 11px; font-weight: 400; }
+#job-buttons span { min-height: 52px; line-height: 1.4; }

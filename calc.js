@@ -1,6 +1,9 @@
 // 給料と集計の計算。画面やデータベースには依存しない。
 
-export const METHODS = ['コード決済', '現金', 'デビット', 'クレジット', 'IC'];
+export const METHODS = ['コード決済', '現金', 'ゆうちょ', '三井住友', 'IC'];
+// 以前の版の方法名(ゆうちょ・三井住友はどちらもデビット払い)
+const OLD_METHODS = { 'デビット': 'ゆうちょ', 'クレジット': '三井住友' };
+export const JOBS = [1, 2];
 
 // ボタンで選ぶ分類と、以前の版で収支として記録した「賄い」
 export const BUTTON_CATEGORIES = ['ご飯', '遊び', '交通費', '彼女', '固定費', 'ポイント', '私用'];
@@ -16,7 +19,12 @@ const OLD_CATEGORIES = {
 
 // type は 'out'(−、出たお金)か 'in'(＋、入ったお金)。以前の版の記録はすべて 'out'。
 export function upgradeEntry(record) {
-  return { ...record, type: record.type ?? 'out', category: OLD_CATEGORIES[record.category] ?? record.category };
+  return {
+    ...record,
+    type: record.type ?? 'out',
+    category: OLD_CATEGORIES[record.category] ?? record.category,
+    method: OLD_METHODS[record.method] ?? record.method ?? '',
+  };
 }
 
 // 日本時間の今日(端末のタイムゾーン設定には左右されない)
@@ -61,12 +69,13 @@ export function calcPay(wage, dayMin, nightMin) {
 }
 
 // 保存するシフト。時給と金額を記録に持たせ、後で時給を変えても変わらないようにする。
-export function makeShift({ date, start, end, breakMin, transport, meal = 0 }, wage) {
+export function makeShift({ date, job = 1, start, end, breakMin, transport, meal = 0 }, wage) {
+  if (!JOBS.includes(job)) throw new Error('バイトを選んでください');
   if (!isDate(date)) throw new Error('日付を入力してください');
   if (!isAmount(transport)) throw new Error('交通費は0以上の整数で入力してください');
   if (!isAmount(meal)) throw new Error('賄いは0以上の整数で入力してください');
   const { dayMin, nightMin } = splitMinutes(start, end, breakMin);
-  return { date, start, end, breakMin, transport, meal, wage, dayMin, nightMin, pay: calcPay(wage, dayMin, nightMin) };
+  return { date, job, start, end, breakMin, transport, meal, wage, dayMin, nightMin, pay: calcPay(wage, dayMin, nightMin) };
 }
 
 // 翌月15日の振込額: 給料に交通費を足し、賄いを引く
@@ -119,6 +128,10 @@ export function summarizeMonth(shifts, expenses, month) {
     workedMin: sum(s, (x) => x.dayMin + x.nightMin),
     shiftCount: s.length,
     byCategory,
+    jobs: JOBS.map((job) => {
+      const list = s.filter((x) => (x.job ?? 1) === job);
+      return { job, count: list.length, pay: sum(list, (x) => x.pay), payout: sum(list, payout) };
+    }),
   };
 }
 
@@ -146,7 +159,27 @@ function isAmount(n) {
   return Number.isSafeInteger(n) && n >= 0;
 }
 
-export const DEFAULT_SETTINGS = { wage: null, limit: null, includeTransport: false, openings: {} };
+// wage はバイト1の時給(以前の版の設定名をそのまま使う)
+export const DEFAULT_SETTINGS = {
+  jobName1: 'バイト1', wage: null, jobName2: 'バイト2', wage2: null, limit: null, includeTransport: false, openings: {},
+};
+
+export const jobName = (settings, job) => settings[`jobName${job}`];
+export const jobWage = (settings, job) => (job === 2 ? settings.wage2 : settings.wage);
+
+// 保存されている設定を今の形にそろえる。おかしな値は初期値にする。
+export function upgradeSettings(s = {}) {
+  const optional = (n) => (isAmount(n) && n > 0 ? n : null);
+  const name = (value, job) => String(value ?? '').trim().slice(0, 12) || `バイト${job}`;
+  // 残高の基準はマイナスもあり得る。クレジットは未払い額だったので引き継がない。
+  const old = { ...s.openings };
+  if (old['ゆうちょ'] === undefined) old['ゆうちょ'] = old['デビット'];
+  const openings = Object.fromEntries(METHODS.filter((m) => Number.isSafeInteger(old[m])).map((m) => [m, old[m]]));
+  return {
+    jobName1: name(s.jobName1, 1), wage: optional(s.wage), jobName2: name(s.jobName2, 2), wage2: optional(s.wage2),
+    limit: optional(s.limit), includeTransport: s.includeTransport === true, openings,
+  };
+}
 
 // 読み込んだJSONを検査する。1件でも壊れていれば全体を拒否する。
 export function parseBackup(text) {
@@ -175,28 +208,17 @@ export function validateBackup(data) {
   const shifts = data.shifts.map((r) => {
     checkId(r?.id);
     const meal = r.meal ?? 0;
+    const job = r.job ?? 1;
     const numbers = [r.breakMin, r.transport, meal, r.wage, r.dayMin, r.nightMin, r.pay];
-    if (!isDate(r.date) || !numbers.every(isAmount)) throw bad();
+    if (!isDate(r.date) || !JOBS.includes(job) || !numbers.every(isAmount)) throw bad();
     try { parseTime(r.start); parseTime(r.end); } catch { throw bad(); }
     // 金額は再計算せず、書き出した値をそのまま使う
     const { id, date, start, end, breakMin, transport, wage, dayMin, nightMin, pay } = r;
-    return { id, date, start, end, breakMin, transport, meal, wage, dayMin, nightMin, pay };
+    return { id, date, job, start, end, breakMin, transport, meal, wage, dayMin, nightMin, pay };
   });
   const expenses = data.expenses.map((r) => {
     checkId(r?.id);
     try { return { id: r.id, ...makeEntry(upgradeEntry(r)) }; } catch { throw bad(); }
   });
-  const s = data.settings ?? {};
-  const optional = (n) => (isAmount(n) && n > 0 ? n : null);
-  // 残高の基準はマイナスもあり得る
-  const openings = Object.fromEntries(METHODS
-    .filter((m) => Number.isSafeInteger(s.openings?.[m]))
-    .map((m) => [m, s.openings[m]]));
-  return {
-    shifts,
-    expenses,
-    settings: {
-      wage: optional(s.wage), limit: optional(s.limit), includeTransport: s.includeTransport === true, openings,
-    },
-  };
+  return { shifts, expenses, settings: upgradeSettings(data.settings ?? {}) };
 }

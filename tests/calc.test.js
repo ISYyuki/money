@@ -1,5 +1,5 @@
 import {
-  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances,
+  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances, upgradeSettings,
 } from '../calc.js';
 import { toWorkbook, fromWorkbook } from '../backup.js';
 import { chartData, percentages } from '../chart.js';
@@ -53,7 +53,7 @@ const shifts = [
 ];
 const expenses = [
   { id: 'c', date: '2026-12-02', type: 'out', amount: 800, category: 'ご飯', method: '現金', memo: '' },
-  { id: 'd', date: '2026-12-03', type: 'out', amount: 1500, category: '彼女', method: 'クレジット', memo: '=映画 <2人> & "パンフ"' },
+  { id: 'd', date: '2026-12-03', type: 'out', amount: 1500, category: '彼女', method: '三井住友', memo: '=映画 <2人> & "パンフ"' },
   { id: 'e', date: '2026-12-04', type: 'in', amount: 500, category: 'ポイント', method: 'IC', memo: '' },
 ];
 
@@ -70,7 +70,7 @@ test('支払日は翌月15日(12月の勤務は翌年)', () => equal([payday('20
 test('支払い方法ごとの残高と合計', () => {
   const { list, total } = balances(expenses, { '現金': 10000 });
   equal(list.map((x) => [x.method, x.amount]),
-    [['コード決済', 0], ['現金', 9200], ['デビット', 0], ['クレジット', -1500], ['IC', 500]]);
+    [['コード決済', 0], ['現金', 9200], ['ゆうちょ', 0], ['三井住友', -1500], ['IC', 500]]);
   equal(total, 8200);
 });
 test('時給が違っても過去の記録の金額は変わらない', () => equal(shifts.map((s) => s.pay), [6300, 2600]));
@@ -101,10 +101,24 @@ test('支払日の年で数える(12月勤務は翌年、11月勤務はその年
 });
 test('月の移動は年をまたげる', () => equal([shiftMonth('2026-12', 1), shiftMonth('2027-01', -1)], ['2027-01', '2026-12']));
 
-const backup = { app: 'baito-note', version: 1, settings: { wage: 1500, limit: null, includeTransport: true, openings: { '現金': 10000, 'クレジット': -3000 } }, shifts, expenses };
+test('2つのバイトは時給を分けて計算し、月の合計は2つを足す', () => {
+  const at = (id, job, wage) => ({ id, ...makeShift({ date: '2026-12-01', job, start: '18:00', end: '23:00', breakMin: 0, transport: 0 }, wage) });
+  const m = summarizeMonth([at('p', 1, 1200), at('q', 2, 1100)], [], '2026-12');
+  equal(m.jobs.map((j) => [j.job, j.count, j.payout]), [[1, 1, 6300], [2, 1, 5775]]);
+  equal(m.payout, 12075);
+});
+test('以前の版の支払い方法と残高の基準を読み替える', () => {
+  const old = { app: 'baito-note', version: 1, shifts: [], settings: { wage: 1200, openings: { 'デビット': 5000, 'クレジット': -3000 } },
+    expenses: [{ id: 'x', date: '2026-12-01', type: 'out', amount: 100, category: 'ご飯', method: 'クレジット', memo: '' }] };
+  const data = parseBackup(JSON.stringify(old));
+  equal([data.expenses[0].method, data.settings.openings, data.settings.wage2], ['三井住友', { 'ゆうちょ': 5000 }, null]);
+});
+
+const settings = upgradeSettings({ jobName1: 'カフェ', wage: 1500, jobName2: '塾', wage2: 1800, includeTransport: true, openings: { '現金': 10000, '三井住友': 3000 } });
+const backup = { app: 'baito-note', version: 1, settings, shifts: [shifts[0], { ...shifts[1], job: 2 }], expenses };
 test('書き出し→読み込みで内容が変わらない', () => {
   const restored = parseBackup(JSON.stringify(backup));
-  equal(restored, { shifts, expenses, settings: backup.settings });
+  equal(restored, { shifts: backup.shifts, expenses, settings });
 });
 test('別のJSONや壊れた記録は読み込まない', () => {
   throws(() => parseBackup('{'));
@@ -132,10 +146,10 @@ await test('割合の合計はちょうど100', () => {
 });
 await test('Excelに書き出して読み込むと内容が変わらない', async () => {
   const restored = await fromWorkbook(toWorkbook(backup).buffer);
-  equal(restored, { shifts, expenses, settings: backup.settings });
+  equal(restored, { shifts: backup.shifts, expenses, settings });
 });
 await test('記録がなくてもExcelを往復できる', async () => {
-  const empty = { shifts: [], expenses: [], settings: { wage: null, limit: null, includeTransport: false, openings: {} } };
+  const empty = { shifts: [], expenses: [], settings: upgradeSettings() };
   equal(await fromWorkbook(toWorkbook(empty).buffer), empty);
 });
 await test('Excelではないファイルは読み込まない', async () => {

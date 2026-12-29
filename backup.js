@@ -1,11 +1,13 @@
 // アプリのデータと Excel のシートの対応
-import { CATEGORIES, METHODS, summarizeMonth, validateBackup } from './calc.js';
+import { CATEGORIES, METHODS, JOBS, jobName, summarizeMonth, validateBackup } from './calc.js';
 import { writeXlsx, readXlsx, STYLE } from './xlsx.js';
 
 const ENTRY_HEAD = ['日付', '＋−', '金額', '分類', '方法', 'メモ', 'ID'];
-const SHIFT_HEAD = ['日付', '開始', '終了', '休憩(分)', '交通費', '賄い', '時給', '深夜以外(分)', '深夜(分)', '給料', 'ID'];
+const SHIFT_HEAD = ['日付', 'バイト番号', 'バイト名', '開始', '終了', '休憩(分)', '交通費', '賄い', '時給', '深夜以外(分)', '深夜(分)', '給料', 'ID'];
 // 以前の版の書き出しにはない列
-const OPTIONAL = ['方法', '賄い'];
+const OPTIONAL = ['方法', '賄い', 'バイト番号', 'バイト名'];
+// 以前の版の「残高の基準」の名前
+const OLD_OPENINGS = ['デビット'];
 const openingLabel = (method) => `残高の基準(${method})`;
 const SIGN = { in: '＋', out: '−' };
 
@@ -25,6 +27,7 @@ export function toWorkbook({ shifts, expenses, settings }) {
   const monthly = months.map((month) => {
     const s = summarizeMonth(shifts, expenses, month);
     return [month, money(s.pay), money(s.transport), money(s.meal), money(s.payout),
+      ...s.jobs.map((j) => money(j.payout)),
       money(s.income), money(s.spent), money(s.balance),
       ...s.byCategory.map((c) => money(c.spent)), ...s.byCategory.map((c) => money(c.income))];
   });
@@ -38,17 +41,18 @@ export function toWorkbook({ shifts, expenses, settings }) {
     {
       name: 'シフト',
       rows: [header(SHIFT_HEAD), ...byDate(shifts).map((r) =>
-        [toSerial(r.date), toTime(r.start), toTime(r.end), r.breakMin, money(r.transport), money(r.meal ?? 0),
+        [toSerial(r.date), r.job ?? 1, jobName(settings, r.job ?? 1), toTime(r.start), toTime(r.end), r.breakMin, money(r.transport), money(r.meal ?? 0),
           money(r.wage), r.dayMin, r.nightMin, money(r.pay), r.id])],
     },
     {
       name: '月別',
-      rows: [header(['勤務月', '給料', '交通費', '賄い', '翌月15日の振込予定', 'その他の収入', '支出', '差し引き',
+      rows: [header(['勤務月', '給料', '交通費', '賄い', '翌月15日の振込予定', ...JOBS.map((j) => `振込(${jobName(settings, j)})`), 'その他の収入', '支出', '差し引き',
         ...CATEGORIES.map((c) => `−${c}`), ...CATEGORIES.map((c) => `＋${c}`)]), ...monthly],
     },
     {
       name: '設定',
-      rows: [header(['項目', '値']), ['時給', settings.wage], ['年収の上限', settings.limit],
+      rows: [header(['項目', '値']), ['バイト1の名前', settings.jobName1], ['バイト1の時給', settings.wage],
+        ['バイト2の名前', settings.jobName2], ['バイト2の時給', settings.wage2], ['年収の上限', settings.limit],
         ['交通費を年間合計に含める', settings.includeTransport ? 'する' : 'しない'],
         ...METHODS.map((m) => [openingLabel(m), settings.openings?.[m] ?? null])],
     },
@@ -101,6 +105,7 @@ export async function fromWorkbook(buffer) {
   const shifts = table(sheets, 'シフト', SHIFT_HEAD).map((r, i) => ({
     id: id(r.ID, 's', i),
     date: fromDate(r['日付']),
+    job: r['バイト番号'],
     start: fromTime(r['開始']),
     end: fromTime(r['終了']),
     breakMin: r['休憩(分)'],
@@ -116,10 +121,13 @@ export async function fromWorkbook(buffer) {
     shifts,
     expenses,
     settings: {
-      wage: settings['時給'],
+      jobName1: settings['バイト1の名前'],
+      wage: settings['バイト1の時給'] ?? settings['時給'],
+      jobName2: settings['バイト2の名前'],
+      wage2: settings['バイト2の時給'],
       limit: settings['年収の上限'],
       includeTransport: settings['交通費を年間合計に含める'] === 'する',
-      openings: Object.fromEntries(METHODS.map((m) => [m, settings[openingLabel(m)]])),
+      openings: Object.fromEntries([...METHODS, ...OLD_OPENINGS].map((m) => [m, settings[openingLabel(m)]])),
     },
   });
 }

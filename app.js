@@ -1,6 +1,6 @@
 import {
   BUTTON_CATEGORIES, METHODS, mealPrice, payout, payday, balances, DEFAULT_SETTINGS, makeShift, makeEntry, upgradeEntry, todayJST,
-  summarizeMonth, summarizeYear, shiftMonth, parseBackup,
+  summarizeMonth, summarizeYear, shiftMonth, parseBackup, JOBS, jobName, jobWage, upgradeSettings,
 } from './calc.js';
 import * as db from './db.js';
 import { toWorkbook, fromWorkbook } from './backup.js';
@@ -67,7 +67,7 @@ async function reload() {
   state = {
     shifts: data.shifts,
     expenses: data.expenses.map(upgradeEntry),
-    settings: { ...DEFAULT_SETTINGS, ...data.settings },
+    settings: upgradeSettings(data.settings),
   };
 }
 
@@ -144,7 +144,9 @@ function renderHome() {
   $('sum-plus').textContent = yen(s.pay + s.transport + s.income);
   $('sum-minus').textContent = yen(s.spent + s.meal);
   renderChart(s);
-  const year = month.slice(0, 4);
+  $('job-list').replaceChildren(...s.jobs.map((j) => element('div', {},
+    element('dt', { textContent: `${jobName(state.settings, j.job)}(${j.count}回)` }),
+    element('dd', { textContent: yen(j.payout) }))));  const year = month.slice(0, 4);
   const { limit, includeTransport } = state.settings;
   const { total, remaining } = summarizeYear(state.shifts, year, state.settings);
   $('year-title').textContent = `${year}年に支払われる給料の合計`;
@@ -160,9 +162,6 @@ function renderHome() {
     `交通費を${includeTransport ? '含む' : '含まない'}金額。支払日(翌月15日)の年で集計しています。${Number(year) - 1}年12月〜${year}年11月の勤務分です。`
     + (month.endsWith('-12') ? `${year}年12月の勤務分は、${Number(year) + 1}年に数えます。` : '');
 }
-
-// クレジットは「未払い額」として入力し、合計から引く
-const methodLabel = (method) => (method === 'クレジット' ? 'クレジット(未払い額)' : method);
 
 function renderMoney() {
   const { list, total } = balances(state.expenses, state.settings.openings);
@@ -186,7 +185,7 @@ moneyForm.addEventListener('submit', async (event) => {
       return;
     }
     // 基準額 = 今の実際の金額 − これまでの収支。このあと記録した分だけ増減する。
-    openings[method] = (method === 'クレジット' ? -value : value) - net;
+    openings[method] = value - net;
     changed++;
   }
   if (!changed) {
@@ -235,8 +234,8 @@ function renderList() {
 
   const shifts = inMonth(state.shifts).map((r) => row('shifts', r,
     yen(payout(r)),
-    `${r.start}〜${r.end}・休憩${r.breakMin}分・時給${yen(r.wage)}・給料${yen(r.pay)}・交通費＋${yen(r.transport)}・賄い−${yen(r.meal ?? 0)}`,
-    `${dayLabel(r.date)} ${r.start}〜${r.end} のシフト`));
+    `${jobName(state.settings, r.job ?? 1)}・${r.start}〜${r.end}・休憩${r.breakMin}分・時給${yen(r.wage)}・給料${yen(r.pay)}・交通費＋${yen(r.transport)}・賄い−${yen(r.meal ?? 0)}`,
+    `${dayLabel(r.date)} ${jobName(state.settings, r.job ?? 1)} ${r.start}〜${r.end} のシフト`));
   const signed = (r) => `${r.type === 'in' ? '＋' : '−'}${yen(r.amount)}`;
   const expenses = inMonth(state.expenses).map((r) => row('expenses', r,
     signed(r),
@@ -256,22 +255,36 @@ function mealAmount() {
   return Number.isSafeInteger(price) && price >= 0 ? mealPrice(price) : NaN;
 }
 
+const selectedJob = () => Number(shiftForm.elements.job.value);
+
+// そのバイトで直近に保存したシフトの時刻などを初期値にする
+function prefillShift(job) {
+  const last = state.shifts.filter((s) => (s.job ?? 1) === job).sort((a, b) => a.id.localeCompare(b.id)).at(-1);
+  for (const key of ['start', 'end', 'breakMin', 'transport']) shiftForm.elements[key].value = last ? last[key] : '';
+}
+
 function readShift() {
   const f = shiftForm.elements;
   return makeShift({
     date: f.date.value,
+    job: selectedJob(),
     start: f.start.value,
     end: f.end.value,
     breakMin: number(f.breakMin, 0),
     transport: number(f.transport, 0),
     meal: mealAmount(),
-  }, state.settings.wage);
+  }, jobWage(state.settings, selectedJob()));
 }
 
 function renderPreview() {
-  const noWage = state.settings.wage === null;
-  $('no-wage').hidden = !noWage;
-  shiftForm.querySelector('[type="submit"]').disabled = noWage;
+  for (const job of JOBS) {
+    const wage = jobWage(state.settings, job);
+    $(`job-name-${job}`).textContent = jobName(state.settings, job);
+    $(`job-wage-${job}`).textContent = wage === null ? '時給未設定' : `時給${yen(wage)}`;
+  }
+  const noWage = jobWage(state.settings, selectedJob()) === null;
+  $('no-wage').textContent = `先に「設定」で${jobName(state.settings, selectedJob())}の時給を入力してください。`;
+  $('no-wage').hidden = !noWage;  shiftForm.querySelector('[type="submit"]').disabled = noWage;
   const preview = $('shift-preview');
   preview.classList.remove('error');
   const f = shiftForm.elements;
@@ -301,6 +314,7 @@ shiftForm.addEventListener('input', (event) => {
   // 賄いは片方に入力したら、もう片方を空にする
   if (event.target === f.mealPrice) f.meal.value = '';
   if (event.target === f.meal) f.mealPrice.value = '';
+  if (event.target.name === 'job') prefillShift(selectedJob());
   renderPreview();
 });
 shiftForm.addEventListener('submit', async (event) => {
@@ -361,7 +375,10 @@ expenseForm.addEventListener('submit', async (event) => {
 
 function fillSettings() {
   const f = settingsForm.elements;
+  f.jobName1.value = state.settings.jobName1;
+  f.jobName2.value = state.settings.jobName2;
   f.wage.value = state.settings.wage ?? '';
+  f.wage2.value = state.settings.wage2 ?? '';
   f.limit.value = state.settings.limit ?? '';
   f.includeTransport.checked = state.settings.includeTransport;
 }
@@ -371,15 +388,20 @@ settingsForm.addEventListener('submit', async (event) => {
   const f = settingsForm.elements;
   const wage = number(f.wage, null);
   const limit = number(f.limit, null);
+  const wage2 = number(f.wage2, null);
   const valid = (n) => n === null || (Number.isSafeInteger(n) && n > 0);
-  if (!valid(wage) || !valid(limit)) {
+  if (!valid(wage) || !valid(wage2) || !valid(limit)) {
     $('settings-error').textContent = '時給と上限は1以上の整数で入力してください';
     return;
   }
   $('settings-error').textContent = '';
   try {
-    await db.saveSettings({ ...state.settings, wage, limit, includeTransport: f.includeTransport.checked });
+    await db.saveSettings(upgradeSettings({
+      ...state.settings, jobName1: f.jobName1.value, wage, jobName2: f.jobName2.value, wage2, limit,
+      includeTransport: f.includeTransport.checked,
+    }));
     await reload();
+    fillSettings();
     toast('設定を保存しました');
   } catch {
     toast('保存できませんでした');
@@ -475,7 +497,7 @@ async function start() {
   }));
   $('method-buttons').replaceChildren(...METHODS.map((name) => element('label', {},
     element('input', { type: 'radio', name: 'method', value: name }), element('span', { textContent: name }))));
-  $('money-inputs').replaceChildren(...METHODS.map((name) => element('label', {}, methodLabel(name),
+  $('money-inputs').replaceChildren(...METHODS.map((name) => element('label', {}, name,
     element('input', { type: 'number', name, inputMode: 'numeric', min: '0', step: '1' }))));
   shiftForm.elements.date.value = today;
   expenseForm.elements.date.value = today;
@@ -486,11 +508,10 @@ async function start() {
     return;
   }
   fillSettings();
-  // 直近に保存したシフトの時刻を初期値にする
-  const last = state.shifts.toSorted?.((a, b) => a.id.localeCompare(b.id)).at(-1);
-  if (last) {
-    for (const key of ['start', 'end', 'breakMin', 'transport']) shiftForm.elements[key].value = last[key];
-  }
+  // 直近に保存したバイトを選んでおく
+  const latest = [...state.shifts].sort((a, b) => a.id.localeCompare(b.id)).at(-1);
+  shiftForm.elements.job.value = String(latest?.job ?? 1);
+  prefillShift(selectedJob());
   show('home');
 }
 
