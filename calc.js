@@ -85,9 +85,10 @@ export const payout = (shift) => shift.pay + shift.transport - (shift.meal ?? 0)
 export const payday = (month) => `${shiftMonth(month, 1)}-15`;
 
 // 支払い方法ごとの残高。基準額に、その方法の収支を足し引きする。
-export function balances(expenses, openings = {}) {
+export function balances(expenses, openings = {}, deposits = []) {
   const list = METHODS.map((method) => {
-    const net = sum(expenses.filter((x) => x.method === method), (x) => (x.type === 'in' ? x.amount : -x.amount));
+    const net = sum(expenses.filter((x) => x.method === method), (x) => (x.type === 'in' ? x.amount : -x.amount))
+      + sum(deposits.filter((x) => x.method === method), (x) => x.amount);
     return { method, net, amount: (openings[method] ?? 0) + net };
   });
   return { list, total: sum(list, (x) => x.amount) };
@@ -162,7 +163,19 @@ function isAmount(n) {
 // wage はバイト1の時給(以前の版の設定名をそのまま使う)
 export const DEFAULT_SETTINGS = {
   jobName1: 'バイト1', wage: null, jobName2: 'バイト2', wage2: null, limit: null, includeTransport: false, openings: {},
+  deposits: [],
 };
+
+// 実際の振込の記録。month は振り込まれた月、method は入金先('' は残高に入れない)。
+export const isDeposit = (d) => /^\d{4}-(0[1-9]|1[0-2])$/.test(d?.month) && JOBS.includes(d.job)
+  && isAmount(d.amount) && (d.method === '' || METHODS.includes(d.method));
+
+// 同じ月・同じバイトの記録は、後のもので置き換える
+export function setDeposit(deposits, { month, job, amount, method = '' }) {
+  const rest = deposits.filter((d) => d.month !== month || d.job !== job);
+  return amount === null ? rest : [...rest, { month, job, amount, method }]
+    .sort((a, b) => a.month.localeCompare(b.month) || a.job - b.job);
+}
 
 export const jobName = (settings, job) => settings[`jobName${job}`];
 export const jobWage = (settings, job) => (job === 2 ? settings.wage2 : settings.wage);
@@ -178,6 +191,7 @@ export function upgradeSettings(s = {}) {
   return {
     jobName1: name(s.jobName1, 1), wage: optional(s.wage), jobName2: name(s.jobName2, 2), wage2: optional(s.wage2),
     limit: optional(s.limit), includeTransport: s.includeTransport === true, openings,
+    deposits: (Array.isArray(s.deposits) ? s.deposits : []).filter(isDeposit).reduce(setDeposit, []),
   };
 }
 
@@ -220,5 +234,6 @@ export function validateBackup(data) {
     checkId(r?.id);
     try { return { id: r.id, ...makeEntry(upgradeEntry(r)) }; } catch { throw bad(); }
   });
+  if (!(data.settings?.deposits ?? []).every(isDeposit)) throw bad();
   return { shifts, expenses, settings: upgradeSettings(data.settings ?? {}) };
 }

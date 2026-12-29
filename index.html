@@ -57,6 +57,7 @@
         <p class="note" id="sum-worked"></p>
         <p class="label">バイトごとの振込予定</p>
         <dl id="job-list"></dl>
+        <p class="note">実際の振込額は「残高」で入力します。</p>
       </div>
       <div class="card">
         <h2 id="year-title"></h2>
@@ -127,6 +128,23 @@
         <p class="big" id="money-total"></p>
         <dl id="money-list"></dl>
       </div>
+      <form id="deposit-form" class="card" novalidate>
+        <h2>実際の振込額を記録する</h2>
+        <label>振り込まれた月<input type="month" name="month" required></label>
+        <fieldset>
+          <legend>バイト</legend>
+          <div id="deposit-jobs">
+            <label><input type="radio" name="job" value="1" checked><span id="deposit-job-1"></span></label>
+            <label><input type="radio" name="job" value="2"><span id="deposit-job-2"></span></label>
+          </div>
+        </fieldset>
+        <label>振込額(円)<input type="number" name="amount" inputmode="numeric" min="0" step="1"></label>
+        <p class="preview" id="deposit-preview" aria-live="polite"></p>
+        <label>入金先<select name="method"></select></label>
+        <p class="error" id="deposit-error" role="alert"></p>
+        <button type="submit" class="primary">振込額を保存</button>
+        <button type="button" id="deposit-delete" class="danger" hidden>この振込の記録を削除</button>
+      </form>
       <form id="money-form" class="card" novalidate>
         <h2>今の金額に合わせる</h2>
         <p class="note">実際の金額を入れた欄だけを更新します。そのあとは収支の記録で自動的に増減します。</p>

@@ -1,5 +1,5 @@
 import {
-  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances, upgradeSettings,
+  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances, upgradeSettings, setDeposit,
 } from '../calc.js';
 import { toWorkbook, fromWorkbook } from '../backup.js';
 import { chartData, percentages } from '../chart.js';
@@ -114,7 +114,14 @@ test('以前の版の支払い方法と残高の基準を読み替える', () =>
   equal([data.expenses[0].method, data.settings.openings, data.settings.wage2], ['三井住友', { 'ゆうちょ': 5000 }, null]);
 });
 
-const settings = upgradeSettings({ jobName1: 'カフェ', wage: 1500, jobName2: '塾', wage2: 1800, includeTransport: true, openings: { '現金': 10000, '三井住友': 3000 } });
+test('実際の振込は入金先の残高に足し、同じ月とバイトは置き換える', () => {
+  let list = setDeposit([], { month: '2027-01', job: 1, amount: 5000, method: 'ゆうちょ' });
+  list = setDeposit(list, { month: '2027-01', job: 1, amount: 6000, method: 'ゆうちょ' });
+  list = setDeposit(list, { month: '2027-01', job: 2, amount: 100, method: '' });
+  equal([list.length, balances([], {}, list).total], [2, 6000]);
+  equal(setDeposit(list, { month: '2027-01', job: 1, amount: null }).length, 1);
+});
+const settings = upgradeSettings({ jobName1: 'カフェ', wage: 1500, jobName2: '塾', wage2: 1800, includeTransport: true, openings: { '現金': 10000, '三井住友': 3000 }, deposits: [{ month: '2027-01', job: 2, amount: 2600, method: 'ゆうちょ' }] });
 const backup = { app: 'baito-note', version: 1, settings, shifts: [shifts[0], { ...shifts[1], job: 2 }], expenses };
 test('書き出し→読み込みで内容が変わらない', () => {
   const restored = parseBackup(JSON.stringify(backup));

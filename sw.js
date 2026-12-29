@@ -1,5 +1,5 @@
 // オンラインなら最新版を取り、つながらない・遅いときは保存した版を使う。
-const CACHE = 'baito-note-v10';
+const CACHE = 'baito-note-v11';
 const FILES = [
   './', './index.html', './style.css', './app.js', './calc.js', './db.js', './backup.js', './xlsx.js', './chart.js',
   './manifest.webmanifest',

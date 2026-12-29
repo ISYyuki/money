@@ -1,6 +1,6 @@
 import {
   BUTTON_CATEGORIES, METHODS, mealPrice, payout, payday, balances, DEFAULT_SETTINGS, makeShift, makeEntry, upgradeEntry, todayJST,
-  summarizeMonth, summarizeYear, shiftMonth, parseBackup, JOBS, jobName, jobWage, upgradeSettings,
+  summarizeMonth, summarizeYear, shiftMonth, parseBackup, JOBS, jobName, jobWage, upgradeSettings, setDeposit,
 } from './calc.js';
 import * as db from './db.js';
 import { toWorkbook, fromWorkbook } from './backup.js';
@@ -11,6 +11,7 @@ const shiftForm = $('shift-form');
 const expenseForm = $('expense-form');
 const settingsForm = $('settings-form');
 const moneyForm = $('money-form');
+const depositForm = $('deposit-form');
 const TITLES = { home: 'まとめ', shift: 'シフト入力', expense: '収支入力', money: '残高', list: '記録', settings: '設定' };
 
 let state = { shifts: [], expenses: [], settings: { ...DEFAULT_SETTINGS } };
@@ -95,7 +96,7 @@ function render() {
 
 function renderChart(summary) {
   const kind = document.querySelector('[name="chart"]:checked').value;
-  const money = balances(state.expenses, state.settings.openings);
+  const money = balances(state.expenses, state.settings.openings, state.settings.deposits);
   const slices = chartData(summary, money.list)[kind];
   const percent = percentages(slices.map((s) => s.value));
   const sum = slices.reduce((a, s) => a + s.value, 0);
@@ -144,9 +145,19 @@ function renderHome() {
   $('sum-plus').textContent = yen(s.pay + s.transport + s.income);
   $('sum-minus').textContent = yen(s.spent + s.meal);
   renderChart(s);
-  $('job-list').replaceChildren(...s.jobs.map((j) => element('div', {},
-    element('dt', { textContent: `${jobName(state.settings, j.job)}(${j.count}回)` }),
-    element('dd', { textContent: yen(j.payout) }))));  const year = month.slice(0, 4);
+  $('job-list').replaceChildren(...s.jobs.flatMap((j) => {
+    const rows = [element('div', {},
+      element('dt', { textContent: `${jobName(state.settings, j.job)}(${j.count}回)` }),
+      element('dd', { textContent: yen(j.payout) }))];
+    const actual = findDeposit(payday(month).slice(0, 7), j.job);
+    if (actual) {
+      rows.push(element('div', {},
+        element('dt', { textContent: `　実際の振込(差 ${signedDiff(actual.amount - j.payout)})` }),
+        element('dd', { textContent: yen(actual.amount) })));
+    }
+    return rows;
+  }));
+  const year = month.slice(0, 4);
   const { limit, includeTransport } = state.settings;
   const { total, remaining } = summarizeYear(state.shifts, year, state.settings);
   $('year-title').textContent = `${year}年に支払われる給料の合計`;
@@ -164,7 +175,8 @@ function renderHome() {
 }
 
 function renderMoney() {
-  const { list, total } = balances(state.expenses, state.settings.openings);
+  renderDeposit();
+  const { list, total } = balances(state.expenses, state.settings.openings, state.settings.deposits);
   $('money-total').textContent = yen(total);
   $('money-total').classList.toggle('negative', total < 0);
   $('money-list').replaceChildren(...list.map(({ method, amount }) => element('div', {},
@@ -177,7 +189,7 @@ moneyForm.addEventListener('submit', async (event) => {
   $('money-error').textContent = '';
   const openings = { ...state.settings.openings };
   let changed = 0;
-  for (const { method, net } of balances(state.expenses).list) {
+  for (const { method, net } of balances(state.expenses, {}, state.settings.deposits).list) {
     const value = number(moneyForm.elements[method], null);
     if (value === null) continue;
     if (!Number.isSafeInteger(value) || value < 0) {
@@ -200,6 +212,69 @@ moneyForm.addEventListener('submit', async (event) => {
     toast('残高を更新しました');
   } catch {
     toast('保存できませんでした');
+  }
+});
+
+const findDeposit = (payMonth, job) => state.settings.deposits.find((d) => d.month === payMonth && d.job === job);
+const signedDiff = (n) => (n > 0 ? `＋${yen(n)}` : yen(n));
+const depositKey = () => [depositForm.elements.month.value, Number(depositForm.elements.job.value)];
+
+// 振り込まれた月の前の月に働いた分が、見込み額になる
+function renderDepositPreview() {
+  const [payMonth, job] = depositKey();
+  const preview = $('deposit-preview');
+  if (!payMonth) {
+    preview.textContent = '';
+    return;
+  }
+  const worked = shiftMonth(payMonth, -1);
+  const expected = summarizeMonth(state.shifts, [], worked).jobs.find((j) => j.job === job).payout;
+  const value = number(depositForm.elements.amount, null);
+  preview.textContent = `見込み ${yen(expected)}(${Number(worked.slice(5))}月の勤務分)`
+    + (Number.isSafeInteger(value) ? `・差 ${signedDiff(value - expected)}` : '');
+}
+
+// 選んだ月とバイトの記録があれば、欄に表示する
+function renderDeposit() {
+  const f = depositForm.elements;
+  for (const job of JOBS) $(`deposit-job-${job}`).textContent = jobName(state.settings, job);
+  const saved = findDeposit(...depositKey());
+  f.amount.value = saved ? saved.amount : '';
+  if (saved) f.method.value = saved.method;
+  $('deposit-delete').hidden = !saved;
+  $('deposit-error').textContent = '';
+  renderDepositPreview();
+}
+
+async function saveDeposit(amount, message) {
+  const [payMonth, job] = depositKey();
+  const deposits = setDeposit(state.settings.deposits, { month: payMonth, job, amount, method: depositForm.elements.method.value });
+  try {
+    await db.saveSettings({ ...state.settings, deposits });
+    await reload();
+    render();
+    toast(message);
+  } catch {
+    toast('保存できませんでした');
+  }
+}
+
+depositForm.addEventListener('input', (event) => {
+  if (event.target.name === 'month' || event.target.name === 'job') renderDeposit();
+  else renderDepositPreview();
+});
+depositForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const amount = number(depositForm.elements.amount, null);
+  if (!depositForm.elements.month.value || !Number.isSafeInteger(amount) || amount < 0) {
+    $('deposit-error').textContent = '振り込まれた月と、0以上の整数の振込額を入力してください';
+    return;
+  }
+  await saveDeposit(amount, '振込額を保存しました');
+});
+$('deposit-delete').addEventListener('click', async () => {
+  if (await confirmDialog('この振込の記録を削除しますか?\n残高に入れていた金額も戻ります。', '削除')) {
+    await saveDeposit(null, '削除しました');
   }
 });
 
@@ -499,6 +574,10 @@ async function start() {
     element('input', { type: 'radio', name: 'method', value: name }), element('span', { textContent: name }))));
   $('money-inputs').replaceChildren(...METHODS.map((name) => element('label', {}, name,
     element('input', { type: 'number', name, inputMode: 'numeric', min: '0', step: '1' }))));
+  depositForm.elements.method.replaceChildren(
+    element('option', { value: '', textContent: '残高に入れない' }),
+    ...METHODS.map((name) => element('option', { value: name, textContent: name })));
+  depositForm.elements.month.value = today.slice(0, 7);
   shiftForm.elements.date.value = today;
   expenseForm.elements.date.value = today;
   try {

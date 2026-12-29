@@ -9,6 +9,7 @@ const OPTIONAL = ['方法', '賄い', 'バイト番号', 'バイト名'];
 // 以前の版の「残高の基準」の名前
 const OLD_OPENINGS = ['デビット'];
 const openingLabel = (method) => `残高の基準(${method})`;
+const DEPOSIT_HEAD = ['振り込まれた月', 'バイト番号', 'バイト名', '振込額', '入金先'];
 const SIGN = { in: '＋', out: '−' };
 
 // Excel の日付は 1899-12-30 からの日数、時刻は1日を1とした割合
@@ -45,6 +46,11 @@ export function toWorkbook({ shifts, expenses, settings }) {
           money(r.wage), r.dayMin, r.nightMin, money(r.pay), r.id])],
     },
     {
+      name: '振込',
+      rows: [header(DEPOSIT_HEAD), ...(settings.deposits ?? []).map((d) =>
+        [d.month, d.job, jobName(settings, d.job), money(d.amount), d.method])],
+    },
+    {
       name: '月別',
       rows: [header(['勤務月', '給料', '交通費', '賄い', '翌月15日の振込予定', ...JOBS.map((j) => `振込(${jobName(settings, j)})`), 'その他の収入', '支出', '差し引き',
         ...CATEGORIES.map((c) => `−${c}`), ...CATEGORIES.map((c) => `＋${c}`)]), ...monthly],
@@ -72,6 +78,8 @@ function fromTime(value) {
   }
   return String(value ?? '').trim().padStart(5, '0');
 }
+// Excel で「2026-12」と手入力すると日付に変わることがある
+const fromMonth = (value) => (typeof value === 'number' ? fromDate(value) : String(value ?? '').trim()).slice(0, 7);
 const fromSign = (value) => {
   const text = String(value ?? '').trim();
   if (['＋', '+'].includes(text)) return 'in';
@@ -117,10 +125,17 @@ export async function fromWorkbook(buffer) {
     pay: r['給料'],
   }));
   const settings = Object.fromEntries(table(sheets, '設定', ['項目', '値']).map((r) => [r['項目'], r['値']]));
-  return validateBackup({
-    shifts,
+  // 以前の版の書き出しには「振込」シートがない
+  const deposits = sheets.has('振込') ? table(sheets, '振込', DEPOSIT_HEAD).map((r) => ({
+    month: fromMonth(r['振り込まれた月']),
+    job: r['バイト番号'],
+    amount: r['振込額'],
+    method: String(r['入金先'] ?? '').trim(),
+  })) : [];
+  return validateBackup({    shifts,
     expenses,
     settings: {
+      deposits,
       jobName1: settings['バイト1の名前'],
       wage: settings['バイト1の時給'] ?? settings['時給'],
       jobName2: settings['バイト2の名前'],
