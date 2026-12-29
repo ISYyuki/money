@@ -106,7 +106,7 @@ export function makeEntry({ date, type, amount, category, memo, method = '' }) {
 
 const sum = (list, f) => list.reduce((total, item) => total + f(item), 0);
 
-export function summarizeMonth(shifts, expenses, month) {
+export function summarizeMonth(shifts, expenses, month, deposits = []) {
   const s = shifts.filter((x) => x.date.startsWith(month + '-'));
   const e = expenses.filter((x) => x.date.startsWith(month + '-'));
   const pay = sum(s, (x) => x.pay);
@@ -116,6 +116,8 @@ export function summarizeMonth(shifts, expenses, month) {
   const spent = sum(out, (x) => x.amount);
   const income = sum(into, (x) => x.amount);
   const meal = sum(s, (x) => x.meal ?? 0);
+  // その月に実際に振り込まれた給料(賄いと交通費は精算済みの金額)
+  const deposited = sum(deposits.filter((d) => d.month === month), (d) => d.amount);
   const of = (list, name) => sum(list.filter((x) => x.category === name), (x) => x.amount);
   const byCategory = CATEGORIES.map((name) => ({ name, spent: of(out, name), income: of(into, name) }));
   return {
@@ -125,7 +127,8 @@ export function summarizeMonth(shifts, expenses, month) {
     payout: sum(s, payout),
     income,
     spent,
-    balance: pay + transport - meal + income - spent,
+    deposited,
+    balance: deposited + income - spent,
     workedMin: sum(s, (x) => x.dayMin + x.nightMin),
     shiftCount: s.length,
     byCategory,
@@ -171,6 +174,12 @@ export const isDeposit = (d) => /^\d{4}-(0[1-9]|1[0-2])$/.test(d?.month) && JOBS
   && isAmount(d.amount) && (d.method === '' || METHODS.includes(d.method));
 
 // 同じ月・同じバイトの記録は、後のもので置き換える
+// 記録の絞り込み。'' は指定なし。給料の振込は「＋」で分類が「給料」として扱う。
+export const SALARY = '給料';
+export const matchesFilter = (record, { type = '', method = '', category = '' }) =>
+  (!type || record.type === type) && (!method || record.method === method) && (!category || record.category === category);
+export const depositAsRecord = (d) => ({ ...d, type: 'in', category: SALARY });
+
 export function setDeposit(deposits, { month, job, amount, method = '' }) {
   const rest = deposits.filter((d) => d.month !== month || d.job !== job);
   return amount === null ? rest : [...rest, { month, job, amount, method }]

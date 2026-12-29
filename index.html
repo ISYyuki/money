@@ -32,6 +32,7 @@
           <div><p class="label">今月の−</p><p class="total" id="sum-minus"></p></div>
         </div>
         <dl><div class="payout"><dt>差し引き</dt><dd id="sum-balance"></dd></div></dl>
+        <p class="note">＋の給料は「残高」で入力した振込額です。</p>
       </div>
       <div class="card">
         <div id="chart-tabs" role="radiogroup" aria-label="グラフの内容">
@@ -155,8 +156,19 @@
     </section>
 
     <section id="view-list" hidden>
-      <h2>シフト</h2>
+      <form id="filter-form">
+        <div class="filters">
+          <label>＋−<select name="type"><option value="">すべて</option><option value="in">＋</option><option value="out">−</option></select></label>
+          <label>支払方法<select name="method"></select></label>
+          <label>分類<select name="category"></select></label>
+        </div>
+        <p class="note" id="filter-result" aria-live="polite"></p>
+        <button type="button" id="filter-clear">絞り込みを解除</button>
+      </form>
+      <h2 id="shift-title">シフト</h2>
       <ul id="shift-list" class="records"></ul>
+      <h2 id="salary-title">給料の振込</h2>
+      <ul id="salary-list" class="records"></ul>
       <h2>収支</h2>
       <ul id="expense-list" class="records"></ul>
     </section>

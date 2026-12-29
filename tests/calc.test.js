@@ -1,5 +1,5 @@
 import {
-  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances, upgradeSettings, setDeposit,
+  splitMinutes, calcPay, makeShift, makeEntry, todayJST, summarizeMonth, summarizeYear, shiftMonth, parseBackup, mealPrice, payout, payday, balances, upgradeSettings, setDeposit, matchesFilter, depositAsRecord,
 } from '../calc.js';
 import { toWorkbook, fromWorkbook } from '../backup.js';
 import { chartData, percentages } from '../chart.js';
@@ -61,9 +61,9 @@ test('賄いは定価×0.3(1円未満は四捨五入)', () =>
   equal([mealPrice(900), mealPrice(785), mealPrice(1000)], [270, 236, 300]));
 const mealShift = makeShift({ date: '2026-12-10', start: '18:00', end: '23:00', breakMin: 0, transport: 400, meal: 270 }, 1200);
 test('振込予定 = 給料 + 交通費 − 賄い', () => equal(payout(mealShift), 6430));
-test('賄いは月の差し引きから引き、年の給料の合計からは引かない', () => {
+test('賄いは振込予定から引き、年の給料の合計からは引かない', () => {
   const m = summarizeMonth([mealShift], [], '2026-12');
-  equal([m.meal, m.payout, m.balance], [270, 6430, 6430]);
+  equal([m.meal, m.payout, m.balance], [270, 6430, 0]);
   equal(summarizeYear([mealShift], '2027', { includeTransport: false, limit: null }).total, 6300);
 });
 test('支払日は翌月15日(12月の勤務は翌年)', () => equal([payday('2026-11'), payday('2026-12')], ['2026-12-15', '2027-01-15']));
@@ -74,9 +74,10 @@ test('支払い方法ごとの残高と合計', () => {
   equal(total, 8200);
 });
 test('時給が違っても過去の記録の金額は変わらない', () => equal(shifts.map((s) => s.pay), [6300, 2600]));
-test('月の集計(差し引き = 給料 + 交通費 + 収入 − 支出)', () => {
-  const m = summarizeMonth(shifts, expenses, '2026-12');
-  equal([m.pay, m.transport, m.income, m.spent, m.balance], [6300, 400, 500, 2300, 4900]);
+test('月の集計(差し引き = その月の振込額 + 収入 − 支出)', () => {
+  const paid = [{ month: '2026-12', job: 1, amount: 7000, method: 'ゆうちょ' }, { month: '2027-01', job: 1, amount: 999, method: '' }];
+  const m = summarizeMonth(shifts, expenses, '2026-12', paid);
+  equal([m.pay, m.transport, m.deposited, m.income, m.spent, m.balance], [6300, 400, 7000, 500, 2300, 5200]);
   equal(m.byCategory.map((c) => [c.name, c.spent, c.income]), [
     ['ご飯', 800, 0], ['遊び', 0, 0], ['交通費', 0, 0], ['彼女', 1500, 0], ['固定費', 0, 0], ['ポイント', 0, 500], ['私用', 0, 0],
     ['賄い', 0, 0],
@@ -121,6 +122,13 @@ test('実際の振込は入金先の残高に足し、同じ月とバイトは�
   equal([list.length, balances([], {}, list).total], [2, 6000]);
   equal(setDeposit(list, { month: '2027-01', job: 1, amount: null }).length, 1);
 });
+test('記録の絞り込み(＋−・支払方法・分類、給料の振込も対象)', () => {
+  const ids = (f) => expenses.filter((x) => matchesFilter(x, f)).map((x) => x.id);
+  equal([ids({}), ids({ method: '現金' }), ids({ type: 'in', category: 'ポイント' }), ids({ type: 'out', method: 'IC' })],
+    [['c', 'd', 'e'], ['c'], ['e'], []]);
+  const paid = depositAsRecord({ month: '2026-12', job: 1, amount: 1, method: 'ゆうちょ' });
+  equal([matchesFilter(paid, { category: '給料', type: 'in' }), matchesFilter(paid, { type: 'out' })], [true, false]);
+});
 const settings = upgradeSettings({ jobName1: 'カフェ', wage: 1500, jobName2: '塾', wage2: 1800, includeTransport: true, openings: { '現金': 10000, '三井住友': 3000 }, deposits: [{ month: '2027-01', job: 2, amount: 2600, method: 'ゆうちょ' }] });
 const backup = { app: 'baito-note', version: 1, settings, shifts: [shifts[0], { ...shifts[1], job: 2 }], expenses };
 test('書き出し→読み込みで内容が変わらない', () => {
@@ -135,13 +143,14 @@ test('別のJSONや壊れた記録は読み込まない', () => {
 });
 
 await test('円グラフの＋と−の合計は、まとめの金額と一致する', () => {
-  const summary = summarizeMonth([mealShift], expenses, '2026-12');
+  const summary = summarizeMonth([mealShift], expenses, '2026-12', [{ month: '2026-12', job: 1, amount: 7000, method: '' }]);
   const data = chartData(summary, balances(expenses).list);
   const total = (list) => list.reduce((a, x) => a + x.value, 0);
   equal([total(data.plus), total(data.minus)],
-    [summary.pay + summary.transport + summary.income, summary.spent + summary.meal]);
-  equal(data.plus.map((x) => x.name), ['給料', '交通費', 'ポイント']);
-  equal(data.minus.map((x) => x.name), ['ご飯', '彼女', '賄い']);
+    [summary.deposited + summary.income, summary.spent]);
+  equal(data.plus.map((x) => x.name), ['給料', 'ポイント']);
+  equal(data.minus.map((x) => x.name), ['ご飯', '彼女']);
+  equal(expenses.filter((x) => matchesFilter(x, data.minus[0].filter)).map((x) => x.id), ['c']);
 });
 await test('残高のグラフはプラスの方法だけを円にする', () =>
   equal(chartData(summarizeMonth([], [], '2026-12'), balances(expenses, { '現金': 10000 }).list).money

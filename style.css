@@ -182,7 +182,9 @@ dialog p { margin-top: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .donut p { position: absolute; inset: 24%; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
 #donut-label { font-size: 12px; color: var(--sub); }
 #donut-value { font-size: 20px; white-space: nowrap; }
-#legend li { display: flex; align-items: center; gap: 10px; min-height: 40px; border-bottom: 1px solid var(--line); }
+#legend li { border-bottom: 1px solid var(--line); }
+#legend button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; text-align: left; }
+#legend button::after { content: '\203A'; color: var(--sub); }
 #legend i { width: 12px; height: 12px; flex: none; border-radius: 2px; }
 #legend i.s1 { background: var(--s1); } #legend i.s2 { background: var(--s2); } #legend i.s3 { background: var(--s3); } #legend i.s4 { background: var(--s4); }
 #legend i.s5 { background: var(--s5); } #legend i.s6 { background: var(--s6); } #legend i.s7 { background: var(--s7); } #legend i.s8 { background: var(--s8); }
@@ -195,3 +197,10 @@ dialog p { margin-top: 0; white-space: pre-line; overflow-wrap: anywhere; }
 :is(#job-buttons, #deposit-jobs) small { font-size: 11px; font-weight: 400; }
 :is(#job-buttons, #deposit-jobs) span { min-height: 52px; line-height: 1.4; }
 #deposit-delete { width: 100%; margin-top: 8px; }
+
+/* 記録の絞り込み */
+.filters { display: grid; grid-template-columns: 1fr 1.4fr 1.2fr; gap: 8px; }
+.filters label { margin-bottom: 0; }
+.filters select { padding: 6px 4px; }
+#filter-form { margin-bottom: 16px; }
+#filter-clear { width: 100%; }

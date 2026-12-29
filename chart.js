@@ -8,20 +8,17 @@ const positive = (items) => items.filter((x) => x.value > 0);
 // summary は summarizeMonth、balanceList は balances().list の結果
 export function chartData(summary, balanceList) {
   const byName = Object.fromEntries(summary.byCategory.map((c) => [c.name, c]));
-  const item = (name, value) => ({ name, value, slot: slotOf(name) });
+  // filter は、押したときに記録ページで絞り込む条件
+  const item = (name, value, type) => ({ name, value, slot: slotOf(name), filter: { type, category: name } });
   return {
     plus: positive([
-      item('給料', summary.pay),
-      ...BUTTON_CATEGORIES.map((name) =>
-        item(name, byName[name].income + (name === '交通費' ? summary.transport : 0))),
+      item('給料', summary.deposited, 'in'),
+      ...BUTTON_CATEGORIES.map((name) => item(name, byName[name].income, 'in')),
       // 以前の版で＋の「賄い」を記録していた場合も落とさない(給料と同じ色になるので名前で区別)
-      item(MEAL, byName[MEAL].income),
+      item(MEAL, byName[MEAL].income, 'in'),
     ]),
-    minus: positive([
-      ...BUTTON_CATEGORIES.map((name) => item(name, byName[name].spent)),
-      item(MEAL, byName[MEAL].spent + summary.meal),
-    ]),
-    money: positive(balanceList.map((b, i) => ({ name: b.method, value: b.amount, slot: i + 1 }))),
+    minus: positive([...BUTTON_CATEGORIES, MEAL].map((name) => item(name, byName[name].spent, 'out'))),
+    money: positive(balanceList.map((b, i) => ({ name: b.method, value: b.amount, slot: i + 1, filter: { method: b.method } }))),
   };
 }
 

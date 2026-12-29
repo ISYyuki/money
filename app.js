@@ -1,6 +1,7 @@
 import {
   BUTTON_CATEGORIES, METHODS, mealPrice, payout, payday, balances, DEFAULT_SETTINGS, makeShift, makeEntry, upgradeEntry, todayJST,
   summarizeMonth, summarizeYear, shiftMonth, parseBackup, JOBS, jobName, jobWage, upgradeSettings, setDeposit,
+  SALARY, MEAL, matchesFilter, depositAsRecord,
 } from './calc.js';
 import * as db from './db.js';
 import { toWorkbook, fromWorkbook } from './backup.js';
@@ -18,6 +19,14 @@ let state = { shifts: [], expenses: [], settings: { ...DEFAULT_SETTINGS } };
 let today = todayJST();
 let month = today.slice(0, 7);
 let view = 'home';
+const NO_FILTER = { type: '', method: '', category: '' };
+let filter = { ...NO_FILTER };
+
+// グラフや金額を押したら、その月の該当する記録を開く
+function openRecords(condition) {
+  filter = { ...NO_FILTER, ...condition };
+  show('list');
+}
 
 // 日本時間で日付が変わったら、入力欄を今日にする。アプリを開いたままでも反映する。
 function refreshDate() {
@@ -103,36 +112,32 @@ function renderChart(summary) {
   const heading = { plus: '今月の＋', minus: '今月の−', money: '今の合計' }[kind];
   // 持っているお金は、マイナスの分も引いた合計を中央に出す
   const center = kind === 'money' ? money.total : sum;
-  const showCenter = () => {
-    $('donut-label').textContent = heading;
-    $('donut-value').textContent = yen(center);
-  };
-  showCenter();
-  drawDonut($('donut'), slices, (s) => {
-    if ($('donut-label').textContent === s.name) return showCenter();
-    $('donut-label').textContent = s.name;
-    $('donut-value').textContent = yen(s.value);
-  });
+  $('donut-label').textContent = heading;
+  $('donut-value').textContent = yen(center);
+  drawDonut($('donut'), slices, (s) => openRecords(s.filter));
 
-  $('legend').replaceChildren(...slices.map((s, i) => element('li', {},
-    element('i', { className: `s${s.slot}` }),
-    element('span', { textContent: s.name }),
-    element('span', { className: 'share', textContent: `${percent[i]}%` }),
-    element('strong', { textContent: yen(s.value) }))));
-
+  $('legend').replaceChildren(...slices.map((s, i) => {
+    const button = element('button', { type: 'button' },
+      element('i', { className: `s${s.slot}` }),
+      element('span', { textContent: s.name }),
+      element('span', { className: 'share', textContent: `${percent[i]}%` }),
+      element('strong', { textContent: yen(s.value) }));
+    button.addEventListener('click', () => openRecords(s.filter));
+    return element('li', {}, button);
+  }));
   const minus = money.list.filter((b) => b.amount < 0).map((b) => `${b.method} ${yen(b.amount)}`);
   let note = slices.length ? '' : 'まだ記録がありません。';
   if (kind === 'money') {
     note = (minus.length ? `${minus.join('、')} は円に含めず、中央の合計から引いています。` : note)
       + '月の切り替えに関係なく、今の残高です。';
   }
-  $('chart-note').textContent = note;
+  $('chart-note').textContent = note + (slices.length ? ' 項目を押すと、この月の記録を表示します。' : '');
 }
 
 $('chart-tabs').addEventListener('change', () => render());
 
 function renderHome() {
-  const s = summarizeMonth(state.shifts, state.expenses, month);
+  const s = summarizeMonth(state.shifts, state.expenses, month, state.settings.deposits);
   $('sum-balance').textContent = yen(s.balance);
   $('sum-balance').classList.toggle('negative', s.balance < 0);
   $('sum-pay').textContent = yen(s.pay);
@@ -142,8 +147,8 @@ function renderHome() {
   $('payday-label').textContent = `${payMonth}月15日の振込予定`;
   $('sum-payout').textContent = yen(s.payout);
   $('sum-worked').textContent = `勤務 ${s.shiftCount}回・${hours(s.workedMin)}`;
-  $('sum-plus').textContent = yen(s.pay + s.transport + s.income);
-  $('sum-minus').textContent = yen(s.spent + s.meal);
+  $('sum-plus').textContent = yen(s.deposited + s.income);
+  $('sum-minus').textContent = yen(s.spent);
   renderChart(s);
   $('job-list').replaceChildren(...s.jobs.flatMap((j) => {
     const rows = [element('div', {},
@@ -283,13 +288,13 @@ function renderList() {
     .filter((r) => r.date.startsWith(month + '-'))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.start ?? '').localeCompare(a.start ?? ''));
 
-  const row = (store, record, amount, sub, description, tone = '') => {
+  const row = (remove, label, amount, sub, description, tone = '') => {
     const button = element('button', { type: 'button', className: 'danger', textContent: '削除' });
     button.setAttribute('aria-label', `${description} を削除`);
     button.addEventListener('click', async () => {
       if (!(await confirmDialog(`この記録を削除しますか?\n${description}`, '削除'))) return;
       try {
-        await db.remove(store, record.id);
+        await remove();
         await reload();
         render();
         toast('削除しました');
@@ -300,27 +305,58 @@ function renderList() {
     return element('li', {},
       element('div', { className: 'info' },
         element('div', { className: 'line' },
-          element('span', { textContent: dayLabel(record.date) }),
+          element('span', { textContent: label }),
           element('strong', { textContent: amount, className: tone })),
         element('span', { className: 'sub', textContent: sub })),
       button);
   };
   const empty = () => element('li', { className: 'empty', textContent: '記録はありません' });
 
-  const shifts = inMonth(state.shifts).map((r) => row('shifts', r,
+  const filtering = Object.values(filter).some(Boolean);
+  const shifts = inMonth(state.shifts).map((r) => row(() => db.remove('shifts', r.id), dayLabel(r.date),
     yen(payout(r)),
     `${jobName(state.settings, r.job ?? 1)}・${r.start}〜${r.end}・休憩${r.breakMin}分・時給${yen(r.wage)}・給料${yen(r.pay)}・交通費＋${yen(r.transport)}・賄い−${yen(r.meal ?? 0)}`,
     `${dayLabel(r.date)} ${jobName(state.settings, r.job ?? 1)} ${r.start}〜${r.end} のシフト`));
   const signed = (r) => `${r.type === 'in' ? '＋' : '−'}${yen(r.amount)}`;
-  const expenses = inMonth(state.expenses).map((r) => row('expenses', r,
+  const entries = inMonth(state.expenses).filter((r) => matchesFilter(r, filter));
+  const expenses = entries.map((r) => row(() => db.remove('expenses', r.id), dayLabel(r.date),
     signed(r),
     [r.category, r.method, r.memo].filter(Boolean).join('・'),
     `${dayLabel(r.date)} ${r.category} ${signed(r)}`,
     r.type === 'in' ? 'plus' : ''));
 
+  const deposits = state.settings.deposits.filter((d) => d.month === month && matchesFilter(depositAsRecord(d), filter));
+  const salary = deposits.map((d) => {
+    const title = `${jobName(state.settings, d.job)}の給料 ＋${yen(d.amount)}`;
+    return row(
+      () => db.saveSettings({ ...state.settings, deposits: setDeposit(state.settings.deposits, { ...d, amount: null }) }),
+      `${Number(d.month.slice(5))}月の振込`, `＋${yen(d.amount)}`,
+      [jobName(state.settings, d.job), d.method || '残高に入れない'].join('・'), title, 'plus');
+  });
+
+  const f = $('filter-form').elements;
+  for (const key of Object.keys(NO_FILTER)) f[key].value = filter[key];
+  const total = (type) => [...entries, ...deposits.map(depositAsRecord)]
+    .filter((r) => r.type === type).reduce((a, r) => a + r.amount, 0);
+  $('filter-result').textContent = `${entries.length + deposits.length}件・＋${yen(total('in'))}・−${yen(total('out'))}`;
+  $('filter-clear').hidden = !filtering;
+
+  // シフトは収支ではないので、絞り込み中は隠す
+  $('shift-title').hidden = $('shift-list').hidden = filtering;
+  $('salary-title').hidden = $('salary-list').hidden = !salary.length;
   $('shift-list').replaceChildren(...(shifts.length ? shifts : [empty()]));
+  $('salary-list').replaceChildren(...salary);
   $('expense-list').replaceChildren(...(expenses.length ? expenses : [empty()]));
 }
+
+$('filter-form').addEventListener('change', (event) => {
+  filter = { ...filter, [event.target.name]: event.target.value };
+  render();
+});
+$('filter-clear').addEventListener('click', () => {
+  filter = { ...NO_FILTER };
+  render();
+});
 
 // 賄いは「定価」と「そのままの金額」のどちらか一方を使う。空欄は0。
 function mealAmount() {
@@ -535,7 +571,10 @@ $('import-file').addEventListener('change', async (event) => {
 });
 
 for (const button of document.querySelectorAll('nav button')) {
-  button.addEventListener('click', () => show(button.dataset.view));
+  button.addEventListener('click', () => {
+    filter = { ...NO_FILTER };
+    show(button.dataset.view);
+  });
 }
 $('prev-month').addEventListener('click', () => { month = shiftMonth(month, -1); render(); });
 $('next-month').addEventListener('click', () => { month = shiftMonth(month, 1); render(); });
@@ -574,6 +613,10 @@ async function start() {
     element('input', { type: 'radio', name: 'method', value: name }), element('span', { textContent: name }))));
   $('money-inputs').replaceChildren(...METHODS.map((name) => element('label', {}, name,
     element('input', { type: 'number', name, inputMode: 'numeric', min: '0', step: '1' }))));
+  const options = (names) => [element('option', { value: '', textContent: 'すべて' }),
+    ...names.map((name) => element('option', { value: name, textContent: name }))];
+  $('filter-form').elements.method.replaceChildren(...options(METHODS));
+  $('filter-form').elements.category.replaceChildren(...options([SALARY, ...BUTTON_CATEGORIES, MEAL]));
   depositForm.elements.method.replaceChildren(
     element('option', { value: '', textContent: '残高に入れない' }),
     ...METHODS.map((name) => element('option', { value: name, textContent: name })));

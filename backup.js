@@ -24,12 +24,13 @@ const header = (names) => names.map((v) => ({ v, s: STYLE.header }));
 
 export function toWorkbook({ shifts, expenses, settings }) {
   const byDate = (list) => [...list].sort((a, b) => a.date.localeCompare(b.date));
-  const months = [...new Set([...shifts, ...expenses].map((r) => r.date.slice(0, 7)))].sort();
+  const deposits = settings.deposits ?? [];
+  const months = [...new Set([...[...shifts, ...expenses].map((r) => r.date.slice(0, 7)), ...deposits.map((d) => d.month)])].sort();
   const monthly = months.map((month) => {
-    const s = summarizeMonth(shifts, expenses, month);
+    const s = summarizeMonth(shifts, expenses, month, deposits);
     return [month, money(s.pay), money(s.transport), money(s.meal), money(s.payout),
       ...s.jobs.map((j) => money(j.payout)),
-      money(s.income), money(s.spent), money(s.balance),
+      money(s.deposited), money(s.income), money(s.spent), money(s.balance),
       ...s.byCategory.map((c) => money(c.spent)), ...s.byCategory.map((c) => money(c.income))];
   });
 
@@ -52,7 +53,7 @@ export function toWorkbook({ shifts, expenses, settings }) {
     },
     {
       name: '月別',
-      rows: [header(['勤務月', '給料', '交通費', '賄い', '翌月15日の振込予定', ...JOBS.map((j) => `振込(${jobName(settings, j)})`), 'その他の収入', '支出', '差し引き',
+      rows: [header(['勤務月', '給料', '交通費', '賄い', '翌月15日の振込予定', ...JOBS.map((j) => `振込(${jobName(settings, j)})`), '振り込まれた給料', 'その他の収入', '支出', '差し引き',
         ...CATEGORIES.map((c) => `−${c}`), ...CATEGORIES.map((c) => `＋${c}`)]), ...monthly],
     },
     {
