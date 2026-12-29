@@ -443,13 +443,35 @@ for (const button of document.querySelectorAll('nav button')) {
 $('prev-month').addEventListener('click', () => { month = shiftMonth(month, -1); render(); });
 $('next-month').addEventListener('click', () => { month = shiftMonth(month, 1); render(); });
 
+// 分類のピクトグラム(24×24の線画)
+const CATEGORY_ICONS = {
+  'ご飯': 'M3 11h18a9 9 0 0 1-18 0zM9 20h6M8 7l12-4M10 8l11-2',
+  '遊び': 'M7 7h10a5 5 0 0 1 5 5v2a3 3 0 0 1-5.5 1.700L15 14H9l-1.500 1.700A3 3 0 0 1 2 14v-2a5 5 0 0 1 5-5zM7 9.500v3M5.500 11h3M16 10h.01M18 12h.01',
+  '交通費': 'M8 3h8a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3zM5 11h14M9 14h.01M15 14h.01M8 17l-2 4M16 17l2 4',
+  '彼女': 'M12 20S3 14.500 3 8.500A4.500 4.500 0 0 1 12 6a4.500 4.500 0 0 1 9 2.500C21 14.500 12 20 12 20z',
+  '固定費': 'M3 11l9-8 9 8M5 9.500V21h14V9.500M10 21v-6h4v6',
+  'ポイント': 'M12 3l2.700 5.600 6.100.800-4.500 4.200 1.100 6L12 16.700 6.600 19.600l1.100-6L3.200 9.400l6.100-.800z',
+  '私用': 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21a8 8 0 0 1 16 0',
+};
+
+function icon(path) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS(NS, 'path');
+  line.setAttribute('d', path);
+  svg.append(line);
+  return svg;
+}
+
 async function start() {
-  // 分類ボタンは頭文字を大きく、下に名前を小さく出す
+  // 分類ボタンはピクトグラムを大きく、下に名前を小さく出す
   $('category-buttons').replaceChildren(...BUTTON_CATEGORIES.map((name) => {
     const radio = element('input', { type: 'radio', name: 'category', value: name });
     radio.setAttribute('aria-label', name);
     return element('label', {}, radio, element('span', {},
-      element('b', { textContent: name[0] }), element('small', { textContent: name })));
+      icon(CATEGORY_ICONS[name]), element('small', { textContent: name })));
   }));
   $('method-buttons').replaceChildren(...METHODS.map((name) => element('label', {},
     element('input', { type: 'radio', name: 'method', value: name }), element('span', { textContent: name }))));
